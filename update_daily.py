@@ -68,6 +68,10 @@ RSS_FALLBACK = {
     "url": "http://www.people.com.cn/rss/opinion.xml",
 }
 
+# 人民网 RSS 频道(实测可用, 每频道50-100条含摘要; mil 已失效)
+RSS_FEEDS = ["opinion", "politics", "finance", "society", "culture",
+             "scitech", "world", "edu", "health", "sports"]
+
 JUNK = ["责任编辑", "责编", "版式设计", "排版", "推荐阅读", "相关阅读", "更多精彩", "扫一扫"]
 
 VOCAB_WORDS = set()
@@ -370,10 +374,43 @@ def index_article(paras, title, url, date_str, words):
             break
 
 
+def rss_densify(words, crawled, today):
+    """人民网 RSS 摘要片段入词例索引(文章页有反爬拿不到全文, 摘要段落作片段用例)"""
+    n = 0
+    for name in RSS_FEEDS:
+        try:
+            xml = fetch("http://www.people.com.cn/rss/%s.xml" % name,
+                        timeout=25, retry=1)
+        except Exception as e:
+            print("[rss skip]", name, type(e).__name__)
+            continue
+        for it in re.findall(r"<item>(.*?)</item>", xml, re.S):
+            tm = re.search(r"<title>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</title>", it, re.S)
+            lm = re.search(r"<link>(.*?)</link>", it, re.S)
+            if not tm or not lm:
+                continue
+            title = tm.group(1).strip()
+            link = lm.group(1).strip()
+            if link in crawled:
+                continue
+            desc = ""
+            dm = re.search(r"<description>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</description>", it, re.S)
+            if dm:
+                desc = re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", "", dm.group(1)))).strip()
+            paras = [x.strip() for x in re.split(r"[。\n]", desc) if len(x.strip()) >= 15]
+            if not paras:
+                paras = [desc] if desc else []
+            index_article(paras, title, link, url_date(link) or today, words)
+            crawled.add(link)
+            n += 1
+    print("[rss densify] 人民网摘要收录:", n)
+    return n
+
+
 def densify_usage(extra=None):
-    """收录当日列表页全部文章的词例(上限40篇) + 精选文章(extra)"""
+    """收录当日列表页全部文章的词例(上限40篇) + 精选文章(extra) + 人民网RSS摘要"""
     words = load_usage()
-    crawled = load_crawled()
+    crawled = set(load_crawled())
     today = bjt_now().date().isoformat()
     if extra:
         title, url, paras = extra
@@ -402,8 +439,12 @@ def densify_usage(extra=None):
             n += 1
         except Exception:
             continue
+    try:
+        rss_densify(words, crawled, today)
+    except Exception as e:
+        print("[rss densify fail]", type(e).__name__)
     save_usage(words)
-    save_crawled(crawled)
+    save_crawled(list(crawled))
     print("[densify] 本次收录文章:", n)
     return n
 
