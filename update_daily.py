@@ -40,7 +40,12 @@ THEMES = {
 SOURCES = [
     {
         "name": "新华网评",
-        "lists": ["http://www.xinhuanet.com/comments/", "https://www.xinhuanet.com/comments/"],
+        "lists": [
+            "http://www.xinhuanet.com/comments/",
+            "http://www.xinhuanet.com/comments/wpgd/index.html",
+            "http://www.xinhuanet.com/comments/wpyc/index.html",
+            "https://www.xinhuanet.com/comments/",
+        ],
         "href_pat": r"xinhuanet\.com/comments/\d{8}/[0-9a-f]{8,}/c\.html",
         "content_pats": [
             r'<div[^>]+id="detail"[^>]*>(.*?)</div>',
