@@ -295,7 +295,7 @@ def save_article(data):
         items.insert(0, {"date": data["date"], "theme": data["theme"],
                          "title": data["title"], "source": data["source"],
                          "url": data["original_url"]})
-        items = items[:60]
+        items = items[:366]  # 近1年(366天, 供用例回溯)
         with open(hist_path, "w", encoding="utf-8") as f:
             json.dump({"items": items}, f, ensure_ascii=False, indent=1)
     # 清理不在历史记录里的存档文件

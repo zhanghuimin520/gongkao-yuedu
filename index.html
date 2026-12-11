@@ -199,7 +199,7 @@ async function findUsage(w){
   let tried=0;
   for(const it of items){
     if(!it.date||it.date===ADATA.date)continue;
-    if(tried++>=10)break;
+    if(tried++>=366)break;
     let d=USECACHE[it.date];
     if(!d){
       try{d=await (await fetch("use/"+it.date+".json")).json();USECACHE[it.date]=d;}
@@ -224,7 +224,7 @@ function bindItems(){
       box.dataset.loading="1";box.innerHTML='<div class="use">正在查找最近用例…</div>';
       const r=await findUsage(w);
       box.dataset.loading="";
-      if(!r){box.innerHTML='<div class="use">近60天内暂无用例</div>';box.dataset.loaded="1";return;}
+      if(!r){box.innerHTML='<div class="use">近1年内暂无用例</div>';box.dataset.loaded="1";return;}
       box.dataset.loaded="1";
       box.innerHTML='<div class="use"><div class="ut">📖 '+esc(r.date)+' · '+esc(r.title)+'</div><div class="us">'+hl(r.sen,r.w)+'</div></div>';
     });
@@ -276,7 +276,7 @@ Promise.all([
   render(a);
   if(h.items&&h.items.length){
     $("#histbox").classList.remove("hide");
-    $("#histlist").innerHTML=h.items.map(it=>
+    $("#histlist").innerHTML=h.items.slice(0,60).map(it=>
       '<a href="'+esc(it.url)+'" target="_blank" rel="noopener">'+
       '<span class="d">'+esc(it.date)+'</span><span class="t">'+esc(it.theme)+'</span>'+esc(it.title)+'</a>').join("");
   }
