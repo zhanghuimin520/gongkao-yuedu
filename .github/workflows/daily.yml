@@ -21,4 +21,4 @@ jobs:
       - uses: stefanzweifel/git-auto-commit-action@v5
         with:
           commit_message: "每日文章更新 [auto]"
-          file_pattern: "article.json history.json use/"
+          file_pattern: "article.json history.json usage.json crawled.json"

@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
-"""公考言语每日精读 - 每日文章抓取脚本
+"""公考言语每日精读 - 每日文章抓取 + 词例索引(usage.json)
 零第三方依赖(仅标准库), GitHub Actions(ubuntu) 与本机均可运行。
-选题优先级:
-  1. manual.txt 手动指定文章URL(新华网评/光明网文章页)
-  2. 新华网评 + 光明网, 按当日主题轮换筛选(全文精读)
-  3. 人民网观点RSS 摘要(简读兜底, 人民网文章页有 Flash 反爬拿不到全文)
-输出: article.json / history.json
+职责:
+  1. 每日精选文章: manual.txt > 新华网评/光明网按主题筛选 > 人民网RSS简读兜底 → article.json / history.json
+  2. 词例索引: 将当日列表页出现的全部文章(上限40篇)按词抽取例句 → usage.json(每词保留最近5句, 近1年)
+     去重依据 crawled.json(URL清单, 只保留近15天, 防止同文重复抓取)
+说明: 人民网文章页有 Flash 反爬取不到全文; 求是网列表页失效, 均无法收录全文。
 """
 import json
 import gzip
@@ -81,6 +81,10 @@ def vocab_hits(text):
     return sum(1 for w in VOCAB_WORDS if w in text)
 
 
+def bjt_now():
+    return datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
+
+
 def fetch(url, timeout=45, retry=2):
     last = None
     for i in range(retry + 1):
@@ -108,27 +112,30 @@ def fetch(url, timeout=45, retry=2):
     raise last
 
 
-def url_days_ago(url):
-    """从URL提取文章日期, 返回距今天数(取不到返回99)"""
+def url_date(url):
+    """从URL提取日期字符串 YYYY-MM-DD(取不到返回空串)"""
     m = re.search(r"/(\d{4})-?(\d{2})/(\d{2})/", url)
     if m:
-        try:
-            d = datetime.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
-            return (datetime.date.today() - d).days
-        except ValueError:
-            pass
-    m = re.search(r"/comments/(\d{8})/", url)
+        return "%s-%s-%s" % m.groups()
+    m = re.search(r"/comments/(\d{4})(\d{2})(\d{2})/", url)
     if m:
+        return "%s-%s-%s" % m.groups()
+    return ""
+
+
+def url_days_ago(url):
+    d = url_date(url)
+    if d:
         try:
-            d = datetime.date(int(m.group(1)[:4]), int(m.group(1)[4:6]), int(m.group(1)[6:8]))
-            return (datetime.date.today() - d).days
-        except ValueError:
+            dt = datetime.date(*map(int, d.split("-")))
+            return (datetime.date.today() - dt).days
+        except Exception:
             pass
     return 99
 
 
 def seen_urls():
-    """当前文章与历史文章URL集合, 用于去重"""
+    """当前文章与历史文章URL集合, 用于选题去重"""
     urls = set()
     for fn in ("article.json", "history.json"):
         p = os.path.join(HERE, fn)
@@ -145,7 +152,7 @@ def seen_urls():
     return urls
 
 
-def collect_candidates(src, theme_keys, urls):
+def collect_candidates(src, theme_keys, urls, limit=8):
     """抓列表页, 返回候选 [{title,url,score,days}] 按 (主题分降序, 日期近) 排序"""
     out, seen = [], set()
     for list_url in src["lists"]:
@@ -164,12 +171,12 @@ def collect_candidates(src, theme_keys, urls):
             score = sum(1 for k in theme_keys if k in title)
             out.append({"title": title, "url": abs_url,
                         "score": score, "days": url_days_ago(abs_url)})
-        if len(out) >= 8:
+        if len(out) >= limit * 3:
             break
     if not out:
         print("[nolist]", src["name"], "所有列表页均抓取失败")
     out.sort(key=lambda x: (-x["score"], x["days"]))
-    return out[:12]
+    return out[:limit * 2]
 
 
 def rss_candidates(theme_keys, urls):
@@ -237,15 +244,16 @@ def extract_title(html, fallback):
 
 def extract_pubtime(html, url):
     # 1) URL日期最可靠(光明网 /2026-12/09/, 新华网 /comments/20261208/)
-    m = re.search(r"/(\d{4})-?(\d{2})/(\d{2})/", url)
-    if m:
-        return "%s年%s月%s日" % m.groups()
+    d = url_date(url)
+    if d:
+        y, m, dd = d.split("-")
+        return "%s年%s月%s日" % (y, int(m), int(dd))
     # 2) meta publishdate / enpproperty date
     m = re.search(r'name="publishdate"[^>]*content="(\d{4})-(\d{2})-(\d{2})', html)
     if not m:
         m = re.search(r"<date>(\d{4})-(\d{2})-(\d{2})", html)
     if m:
-        return "%s年%s月%s日" % m.groups()
+        return "%s年%s月%s日" % (m.group(1), int(m.group(2)), int(m.group(3)))
     # 3) 兜底: 页面首个年月日(可能取到推荐阅读日期, 仅前两种都取不到时用)
     m = re.search(r"(\d{4})年(\d{1,2})月(\d{1,2})日", html)
     if m:
@@ -268,7 +276,7 @@ def write_fail_status():
         try:
             data = json.load(open(old, encoding="utf-8"))
             data["status"] = "fail"
-            data["updated"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+            data["updated"] = bjt_now().strftime("%Y-%m-%d %H:%M")
             json.dump(data, open(old, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
         except Exception:
             pass
@@ -277,13 +285,6 @@ def write_fail_status():
 def save_article(data):
     with open(os.path.join(HERE, "article.json"), "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
-    # 全文存档(供词库查看最近用例)
-    use_dir = os.path.join(HERE, "use")
-    os.makedirs(use_dir, exist_ok=True)
-    rec = {"date": data["date"], "theme": data["theme"], "title": data["title"],
-           "url": data["original_url"], "paragraphs": data["paragraphs"]}
-    with open(os.path.join(use_dir, data["date"] + ".json"), "w", encoding="utf-8") as f:
-        json.dump(rec, f, ensure_ascii=False, indent=1)
     hist_path = os.path.join(HERE, "history.json")
     items = []
     if os.path.exists(hist_path):
@@ -295,21 +296,115 @@ def save_article(data):
         items.insert(0, {"date": data["date"], "theme": data["theme"],
                          "title": data["title"], "source": data["source"],
                          "url": data["original_url"]})
-        items = items[:366]  # 近1年(366天, 供用例回溯)
+        items = items[:366]  # 近1年(366天)
         with open(hist_path, "w", encoding="utf-8") as f:
             json.dump({"items": items}, f, ensure_ascii=False, indent=1)
-    # 清理不在历史记录里的存档文件
-    keep = {it["date"] for it in items if it.get("date")}
-    for fn in os.listdir(use_dir):
-        if fn.endswith(".json") and fn[:-5] not in keep:
-            try:
-                os.remove(os.path.join(use_dir, fn))
-            except Exception:
-                pass
+
+
+# ---------------- 词例索引 usage.json ----------------
+
+def load_usage():
+    p = os.path.join(HERE, "usage.json")
+    if os.path.exists(p):
+        try:
+            return json.load(open(p, encoding="utf-8")).get("words", {})
+        except Exception:
+            pass
+    return {}
+
+
+def save_usage(words):
+    cut = (datetime.date.today() - datetime.timedelta(days=366)).isoformat()
+    out = {}
+    for w, lst in words.items():
+        lst = [e for e in lst if e.get("d", "") >= cut]
+        lst.sort(key=lambda x: x.get("d", ""), reverse=True)
+        if lst:
+            out[w] = lst[:5]
+    with open(os.path.join(HERE, "usage.json"), "w", encoding="utf-8") as f:
+        json.dump({"updated": bjt_now().strftime("%Y-%m-%d %H:%M"), "words": out},
+                  f, ensure_ascii=False, indent=1)
+
+
+def load_crawled():
+    p = os.path.join(HERE, "crawled.json")
+    if os.path.exists(p):
+        try:
+            return json.load(open(p, encoding="utf-8")).get("urls", [])
+        except Exception:
+            pass
+    return []
+
+
+def save_crawled(urls):
+    keep = [u for u in urls if url_days_ago(u) <= 15]
+    with open(os.path.join(HERE, "crawled.json"), "w", encoding="utf-8") as f:
+        json.dump({"urls": keep}, f)
+
+
+def index_article(paras, title, url, date_str, words):
+    """从一篇文章中按词抽取例句(每词每文章最多1句)"""
+    if not VOCAB_WORDS:
+        return
+    text = "".join(paras)
+    for w in VOCAB_WORDS:
+        if w not in text:
+            continue
+        for p in paras:
+            if w not in p:
+                continue
+            for s in re.split(r"(?<=[。！？；])", p):
+                if w in s:
+                    sen = s.strip()
+                    if len(sen) > 150:
+                        sen = sen[:150] + "…"
+                    lst = words.setdefault(w, [])
+                    if not any(e["u"] == url and e["s"] == sen for e in lst):
+                        lst.append({"d": date_str, "t": title[:60], "u": url, "s": sen})
+                    break
+            break
+
+
+def densify_usage(extra=None):
+    """收录当日列表页全部文章的词例(上限40篇) + 精选文章(extra)"""
+    words = load_usage()
+    crawled = load_crawled()
+    today = bjt_now().date().isoformat()
+    if extra:
+        title, url, paras = extra
+        index_article(paras, title, url, today, words)
+    cand = []
+    for src in SOURCES:
+        try:
+            cand += collect_candidates(src, [], set(), limit=40)
+        except Exception as e:
+            print("[densify skip]", src["name"], type(e).__name__)
+    n = 0
+    seen = set()
+    for c in cand:
+        if c["url"] in crawled or c["url"] in seen:
+            continue
+        seen.add(c["url"])
+        if n >= 40:
+            break
+        try:
+            html = fetch(c["url"], timeout=25, retry=1)
+            paras = extract_article(html, SOURCES[1] if "gmw" in c["url"] else SOURCES[0])
+            if len(paras) < 3:
+                continue
+            index_article(paras, extract_title(html, c["title"]), c["url"], today, words)
+            crawled.append(c["url"])
+            n += 1
+        except Exception:
+            continue
+    save_usage(words)
+    save_crawled(crawled)
+    print("[densify] 本次收录文章:", n)
+    return n
 
 
 def main():
-    bjt = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
+    bjt = bjt_now()
     today = bjt.date().isoformat()
     now = bjt.strftime("%Y-%m-%d %H:%M")
     theme = list(THEMES)[bjt.timetuple().tm_yday % 5]
@@ -381,6 +476,10 @@ def main():
                     }
                     save_article(data)
                     print("OK(brief):", data["theme"], "|", title, "|", url)
+                    try:
+                        densify_usage(extra=(title, url, paras))
+                    except Exception as e:
+                        print("[densify fail]", type(e).__name__)
                     return
         except Exception as e:
             print("[rssfail]", type(e).__name__)
@@ -388,6 +487,10 @@ def main():
     if not manual:
         print("NO_ARTICLE: all sources failed")
         write_fail_status()
+        try:
+            densify_usage()
+        except Exception:
+            pass
         return
 
     if len(manual) == 3:  # 手动指定但正文未取
@@ -417,6 +520,12 @@ def main():
     }
     save_article(data)
     print("OK:", real_theme, "|", title, "|", url)
+
+    # 4) 词例索引: 精选文章 + 当日列表页全部文章
+    try:
+        densify_usage(extra=(title, url, paras))
+    except Exception as e:
+        print("[densify fail]", type(e).__name__)
 
 
 if __name__ == "__main__":

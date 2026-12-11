@@ -53,6 +53,7 @@ mark.vw{background:var(--mark);border-bottom:1px dashed #c9a227;border-radius:3p
 .u{margin-top:6px}
 .use{background:#f6f3ea;border-left:3px solid #c9a227;border-radius:6px;padding:8px 10px;font-size:12.5px;color:#4a4438}
 .use .ut{color:#1f4e79;font-weight:700;margin-bottom:4px;font-size:12px}
+.use .ut a{color:#1f4e79;text-decoration:none}
 .use .us{line-height:1.7}
 .use mark{background:#ffe9a8;border-radius:2px;padding:0 1px}
 @keyframes fl{0%{background:#ffe9a8}100%{background:transparent}}
@@ -110,7 +111,7 @@ const $=s=>document.querySelector(s);
 const THEME_COLOR={"乡村振兴":"#2e7d32","科技自立自强":"#1565c0","文化传承":"#8e24aa","生态保护":"#00695c","基层治理":"#ef6c00"};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const escRe=s=>s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
-let VOCAB=[],CUR_MODE="today",ADATA=null,HIST={},USECACHE={};
+let VOCAB=[],CUR_MODE="today",ADATA=null,HIST={},USAGE=null;
 const CK_KEY="gy_checkins";
 const fmt2=n=>String(n).padStart(2,"0");
 function addDays(ds,k){const p=ds.split("-").map(Number);const t=new Date(Date.UTC(p[0],p[1]-1,p[2])+k*86400000);return t.getUTCFullYear()+"-"+fmt2(t.getUTCMonth()+1)+"-"+fmt2(t.getUTCDate());}
@@ -191,22 +192,17 @@ function findIn(art,w){
   return null;
 }
 async function findUsage(w){
+  if(!USAGE){
+    try{USAGE=await (await fetch("usage.json")).json();}catch(e){USAGE={words:{}};}
+  }
+  const lst=(USAGE.words||{})[w];
+  if(lst&&lst.length){
+    const e=lst[0];
+    return {date:e.d,title:e.t,url:e.u,w,sen:e.s};
+  }
   if(ADATA&&ADATA.paragraphs){
     const s=findIn(ADATA,w);
-    if(s!==null)return {date:ADATA.date,title:ADATA.title,w,sen:s};
-  }
-  const items=(HIST&&HIST.items)||[];
-  let tried=0;
-  for(const it of items){
-    if(!it.date||it.date===ADATA.date)continue;
-    if(tried++>=366)break;
-    let d=USECACHE[it.date];
-    if(!d){
-      try{d=await (await fetch("use/"+it.date+".json")).json();USECACHE[it.date]=d;}
-      catch(e){continue;}
-    }
-    const s=findIn(d,w);
-    if(s!==null)return {date:d.date,title:d.title,w,sen:s};
+    if(s!==null)return {date:ADATA.date,title:ADATA.title,url:ADATA.original_url,w,sen:s};
   }
   return null;
 }
@@ -226,7 +222,7 @@ function bindItems(){
       box.dataset.loading="";
       if(!r){box.innerHTML='<div class="use">近1年内暂无用例</div>';box.dataset.loaded="1";return;}
       box.dataset.loaded="1";
-      box.innerHTML='<div class="use"><div class="ut">📖 '+esc(r.date)+' · '+esc(r.title)+'</div><div class="us">'+hl(r.sen,r.w)+'</div></div>';
+      box.innerHTML='<div class="use"><div class="ut">📖 <a href="'+esc(r.url)+'" target="_blank" rel="noopener">'+esc(r.date)+' · '+esc(r.title)+'</a></div><div class="us">'+hl(r.sen,r.w)+'</div></div>';
     });
   });
 }
