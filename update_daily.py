@@ -277,6 +277,13 @@ def write_fail_status():
 def save_article(data):
     with open(os.path.join(HERE, "article.json"), "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
+    # 全文存档(供词库查看最近用例)
+    use_dir = os.path.join(HERE, "use")
+    os.makedirs(use_dir, exist_ok=True)
+    rec = {"date": data["date"], "theme": data["theme"], "title": data["title"],
+           "url": data["original_url"], "paragraphs": data["paragraphs"]}
+    with open(os.path.join(use_dir, data["date"] + ".json"), "w", encoding="utf-8") as f:
+        json.dump(rec, f, ensure_ascii=False, indent=1)
     hist_path = os.path.join(HERE, "history.json")
     items = []
     if os.path.exists(hist_path):
@@ -291,12 +298,21 @@ def save_article(data):
         items = items[:60]
         with open(hist_path, "w", encoding="utf-8") as f:
             json.dump({"items": items}, f, ensure_ascii=False, indent=1)
+    # 清理不在历史记录里的存档文件
+    keep = {it["date"] for it in items if it.get("date")}
+    for fn in os.listdir(use_dir):
+        if fn.endswith(".json") and fn[:-5] not in keep:
+            try:
+                os.remove(os.path.join(use_dir, fn))
+            except Exception:
+                pass
 
 
 def main():
-    today = datetime.date.today().isoformat()
-    now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
-    theme = list(THEMES)[datetime.date.today().timetuple().tm_yday % 5]
+    bjt = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
+    today = bjt.date().isoformat()
+    now = bjt.strftime("%Y-%m-%d %H:%M")
+    theme = list(THEMES)[bjt.timetuple().tm_yday % 5]
     theme_keys = THEMES[theme]
     urls = seen_urls()
     chosen_score = 0

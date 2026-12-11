@@ -50,6 +50,11 @@ mark.vw{background:var(--mark);border-bottom:1px dashed #c9a227;border-radius:3p
 .vitem .m{font-size:13.5px;margin-top:4px}
 .vitem .p{font-size:12px;color:var(--gray);margin-top:3px}
 .vitem.flash{animation:fl 1.2s ease}
+.u{margin-top:6px}
+.use{background:#f6f3ea;border-left:3px solid #c9a227;border-radius:6px;padding:8px 10px;font-size:12.5px;color:#4a4438}
+.use .ut{color:#1f4e79;font-weight:700;margin-bottom:4px;font-size:12px}
+.use .us{line-height:1.7}
+.use mark{background:#ffe9a8;border-radius:2px;padding:0 1px}
 @keyframes fl{0%{background:#ffe9a8}100%{background:transparent}}
 .hide{display:none}
 </style>
@@ -82,7 +87,7 @@ const $=s=>document.querySelector(s);
 const THEME_COLOR={"乡村振兴":"#2e7d32","科技自立自强":"#1565c0","文化传承":"#8e24aa","生态保护":"#00695c","基层治理":"#ef6c00"};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const escRe=s=>s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
-let VOCAB=[],CUR_MODE="today";
+let VOCAB=[],CUR_MODE="today",ADATA=null,HIST={},USECACHE={};
 
 function annotate(text){
   let out=esc(text);
@@ -92,6 +97,7 @@ function annotate(text){
   return out;
 }
 function render(a){
+  ADATA=a;
   document.title=a.theme+" · "+a.title.slice(0,20)+" | 公考言语每日精读";
   $("#badges").innerHTML='<span class="badge">'+esc(a.date)+'</span>'+
     '<span class="badge">'+esc(a.theme)+'</span>'+
@@ -113,14 +119,61 @@ function render(a){
 function itemHTML(v){
   return '<div class="vitem" data-i="'+v.i+'"><span class="w">'+esc(v.w)+'</span>'+
     '<span class="tag">'+esc(v.type)+'</span><span class="f">'+esc(v.f)+'</span>'+
-    '<div class="m">含义: '+esc(v.m)+'</div><div class="p">考点: '+esc(v.p)+'</div></div>';
+    '<div class="m">含义: '+esc(v.m)+'</div><div class="p">考点: '+esc(v.p)+'</div><div class="u"></div></div>';
+}
+function hl(sen,w){
+  return esc(sen).split(esc(w)).join('<mark>'+esc(w)+'</mark>');
+}
+function findIn(art,w){
+  if(!art||!art.paragraphs)return null;
+  for(const p of art.paragraphs){
+    if(!p.includes(w))continue;
+    const parts=p.split(/(?<=[。！？；])/);
+    for(const s of parts){
+      if(s.includes(w)){const t=s.trim();return t.length>150?t.slice(0,150)+"…":t;}
+    }
+    const i=p.indexOf(w);
+    return "…"+p.slice(Math.max(0,i-40),Math.min(p.length,i+60))+"…";
+  }
+  return null;
+}
+async function findUsage(w){
+  if(ADATA&&ADATA.paragraphs){
+    const s=findIn(ADATA,w);
+    if(s!==null)return {date:ADATA.date,title:ADATA.title,w,sen:s};
+  }
+  const items=(HIST&&HIST.items)||[];
+  let tried=0;
+  for(const it of items){
+    if(!it.date||it.date===ADATA.date)continue;
+    if(tried++>=10)break;
+    let d=USECACHE[it.date];
+    if(!d){
+      try{d=await (await fetch("use/"+it.date+".json")).json();USECACHE[it.date]=d;}
+      catch(e){continue;}
+    }
+    const s=findIn(d,w);
+    if(s!==null)return {date:d.date,title:d.title,w,sen:s};
+  }
+  return null;
 }
 function bindItems(){
   document.querySelectorAll(".vitem").forEach(el=>{
-    el.addEventListener("click",()=>{
-      const m=document.querySelector('mark[data-i="'+el.dataset.i+'"]');
+    el.addEventListener("click",async()=>{
+      const idx=Number(el.dataset.i);
+      const m=document.querySelector('mark[data-i="'+idx+'"]');
       if(m){m.scrollIntoView({block:"center",behavior:"smooth"});m.style.background="#ffd166";setTimeout(()=>m.style.background="",1600);}
-      else{el.classList.remove("flash");void el.offsetWidth;el.classList.add("flash");}
+      const box=el.querySelector(".u");
+      if(box.dataset.loaded){box.innerHTML="";box.dataset.loaded="";return;}
+      if(box.dataset.loading)return;
+      const w=VOCAB[idx]?VOCAB[idx].w:"";
+      if(!w)return;
+      box.dataset.loading="1";box.innerHTML='<div class="use">正在查找最近用例…</div>';
+      const r=await findUsage(w);
+      box.dataset.loading="";
+      if(!r){box.innerHTML='<div class="use">近60天内暂无用例</div>';box.dataset.loaded="1";return;}
+      box.dataset.loaded="1";
+      box.innerHTML='<div class="use"><div class="ut">📖 '+esc(r.date)+' · '+esc(r.title)+'</div><div class="us">'+hl(r.sen,r.w)+'</div></div>';
     });
   });
 }
@@ -165,6 +218,7 @@ Promise.all([
   fetch("history.json").then(r=>r.json()).catch(()=>({items:[]}))
 ]).then(([v,a,h])=>{
   VOCAB=(v.words||[]).map((w,i)=>({...w,i}));
+  HIST=h;
   $("#btnLib").textContent="📚 词汇库 "+VOCAB.length;
   render(a);
   if(h.items&&h.items.length){
