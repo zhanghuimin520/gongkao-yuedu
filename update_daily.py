@@ -236,13 +236,18 @@ def extract_title(html, fallback):
 
 
 def extract_pubtime(html, url):
-    m = re.search(r"(\d{4})年(\d{1,2})月(\d{1,2})日", html)
-    if m:
-        return "%s年%s月%s日" % m.groups()
+    # 1) URL日期最可靠(光明网 /2026-12/09/, 新华网 /comments/20261208/)
     m = re.search(r"/(\d{4})-?(\d{2})/(\d{2})/", url)
     if m:
         return "%s年%s月%s日" % m.groups()
-    m = re.search(r"/comments/(\d{4})(\d{2})(\d{2})/", url)
+    # 2) meta publishdate / enpproperty date
+    m = re.search(r'name="publishdate"[^>]*content="(\d{4})-(\d{2})-(\d{2})', html)
+    if not m:
+        m = re.search(r"<date>(\d{4})-(\d{2})-(\d{2})", html)
+    if m:
+        return "%s年%s月%s日" % m.groups()
+    # 3) 兜底: 页面首个年月日(可能取到推荐阅读日期, 仅前两种都取不到时用)
+    m = re.search(r"(\d{4})年(\d{1,2})月(\d{1,2})日", html)
     if m:
         return "%s年%s月%s日" % m.groups()
     return ""
