@@ -57,6 +57,20 @@ mark.vw{background:var(--mark);border-bottom:1px dashed #c9a227;border-radius:3p
 .use mark{background:#ffe9a8;border-radius:2px;padding:0 1px}
 @keyframes fl{0%{background:#ffe9a8}100%{background:transparent}}
 .hide{display:none}
+.ckcard{background:var(--card);border-radius:14px;padding:14px 16px;margin-top:16px;box-shadow:0 1px 4px rgba(0,0,0,.05)}
+.ckhead{font-size:15px;font-weight:700;color:var(--accent)}
+.ckhead .cksub{font-size:11.5px;color:var(--gray);font-weight:400;margin-left:6px}
+.ckrow{display:flex;align-items:center;gap:10px;margin-top:10px}
+.cknums{flex:1;text-align:center;background:#f6f3ea;border-radius:10px;padding:8px 0}
+.cknums b{display:block;font-size:20px;color:#c07000}
+.cknums span{font-size:11px;color:var(--gray)}
+.ckbtn{flex:1.2;border:none;border-radius:999px;background:linear-gradient(135deg,#1f4e79,#2e5b97);color:#fff;font-size:15px;padding:12px 0;cursor:pointer}
+.ckbtn.done{background:#9db3c9;cursor:default}
+.ckdots{display:flex;margin-top:12px}
+.ckdot{flex:1;text-align:center;font-size:11px;color:var(--gray);cursor:pointer;padding:6px 0;-webkit-user-select:none;user-select:none}
+.ckdot .dd{display:block;margin:0 auto 4px;width:22px;height:22px;border-radius:50%;background:#efe9db;line-height:22px;font-size:11px;color:#a99f88}
+.ckdot.on .dd{background:#f2b90d;color:#fff}
+.ckdot.today .dd{outline:2px solid #1f4e79}
 </style>
 </head>
 <body>
@@ -68,6 +82,15 @@ mark.vw{background:var(--mark);border-bottom:1px dashed #c9a227;border-radius:3p
 <div class="wrap">
   <div class="banner hide" id="fail">今日自动更新未成功, 展示的是最近一篇成功抓取的文章。</div>
   <div class="tip" id="tip" style="display:none">阅读建议: ①先通读全文培养语感; ②黄色标注为公考高频词, 点词看含义与考点; ③读完对照底部"今日词汇"复盘。</div>
+  <div class="ckcard" id="ckcard">
+    <div class="ckhead">📅 每日打卡 <span class="cksub">读完文章点打卡, 记录坚持</span></div>
+    <div class="ckrow">
+      <div class="cknums"><b id="ckstreak">0</b><span>连续(天)</span></div>
+      <div class="cknums"><b id="cktotal">0</b><span>累计(天)</span></div>
+      <button class="ckbtn" id="ckbtn">今日打卡</button>
+    </div>
+    <div class="ckdots" id="ckdots"></div>
+  </div>
   <article id="article"></article>
   <div class="hist hide" id="histbox"><h3>往期记录(点标题回看原文)</h3><div id="histlist"></div></div>
   <div class="foot">词汇标注基于《公考言语理解高频词汇背诵手册》 · 每日北京时间 7:00 自动更新</div>
@@ -88,6 +111,35 @@ const THEME_COLOR={"乡村振兴":"#2e7d32","科技自立自强":"#1565c0","文�
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const escRe=s=>s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
 let VOCAB=[],CUR_MODE="today",ADATA=null,HIST={},USECACHE={};
+const CK_KEY="gy_checkins";
+const fmt2=n=>String(n).padStart(2,"0");
+function addDays(ds,k){const p=ds.split("-").map(Number);const t=new Date(Date.UTC(p[0],p[1]-1,p[2])+k*86400000);return t.getUTCFullYear()+"-"+fmt2(t.getUTCMonth()+1)+"-"+fmt2(t.getUTCDate());}
+function getCk(){try{return new Set(JSON.parse(localStorage.getItem(CK_KEY)||"[]"))}catch(e){return new Set()}}
+function setCk(s){try{localStorage.setItem(CK_KEY,JSON.stringify([...s]))}catch(e){}}
+function ckStreak(set,end){let cur=end;if(!set.has(cur)){cur=addDays(cur,-1);if(!set.has(cur))return 0;}let n=0;while(set.has(cur)){n++;cur=addDays(cur,-1);}return n;}
+function renderCk(){
+  const card=$("#ckcard");if(!card||!ADATA)return;
+  const today=ADATA.date,set=getCk(),done=set.has(today);
+  $("#ckstreak").textContent=ckStreak(set,today);
+  $("#cktotal").textContent=set.size;
+  const btn=$("#ckbtn");
+  btn.textContent=done?"今日已打卡 ✓":"今日打卡";
+  btn.classList.toggle("done",done);
+  btn.onclick=()=>{if(done)return;set.add(today);setCk(set);renderCk();};
+  const dots=$("#ckdots");dots.innerHTML="";
+  for(let k=6;k>=0;k--){
+    const d=addDays(today,-k),on=set.has(d);
+    const el=document.createElement("div");
+    el.className="ckdot"+(on?" on":"")+(k===0?" today":"");
+    el.innerHTML='<span class="dd">'+(on?"✓":"")+'</span>'+d.slice(5).replace("-","/");
+    el.onclick=()=>{
+      if(k===0&&done)return;
+      if(on){set.delete(d);}else{set.add(d);}
+      setCk(set);renderCk();
+    };
+    dots.appendChild(el);
+  }
+}
 
 function annotate(text){
   let out=esc(text);
@@ -98,6 +150,7 @@ function annotate(text){
 }
 function render(a){
   ADATA=a;
+  renderCk();
   document.title=a.theme+" · "+a.title.slice(0,20)+" | 公考言语每日精读";
   $("#badges").innerHTML='<span class="badge">'+esc(a.date)+'</span>'+
     '<span class="badge">'+esc(a.theme)+'</span>'+
