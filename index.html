@@ -72,6 +72,14 @@ mark.vw{background:var(--mark);border-bottom:1px dashed #c9a227;border-radius:3p
 .ckdot .dd{display:block;margin:0 auto 4px;width:22px;height:22px;border-radius:50%;background:#efe9db;line-height:22px;font-size:11px;color:#a99f88}
 .ckdot.on .dd{background:#f2b90d;color:#fff}
 .ckdot.today .dd{outline:2px solid #1f4e79}
+/* 文章积累 */
+.colitem{padding:12px 10px;border-bottom:1px solid #f0ebe0;cursor:pointer}
+.colitem:last-child{border-bottom:none}
+.colitem:active{background:#f6f3ea}
+.colitem .ct{font-size:15px;font-weight:700;line-height:1.5}
+.colitem .cm{margin-top:5px;display:flex;gap:8px;font-size:11.5px;color:var(--gray)}
+.colitem .cn{background:#fff3cd;color:#7a5c00;border-radius:4px;padding:1px 6px}
+#backbar a{color:#7a5c00;text-decoration:none;font-weight:700}
 </style>
 </head>
 <body>
@@ -83,6 +91,7 @@ mark.vw{background:var(--mark);border-bottom:1px dashed #c9a227;border-radius:3p
 <div class="wrap">
   <div class="banner hide" id="fail">今日自动更新未成功, 展示的是最近一篇成功抓取的文章。</div>
   <div class="tip" id="tip" style="display:none">阅读建议: ①先通读全文培养语感; ②黄色标注为公考高频词, 点词看含义与考点; ③读完对照底部"今日词汇"复盘。</div>
+  <div class="banner hide" id="backbar"><a href="javascript:;" id="backLink">← 返回今日文章</a></div>
   <div class="ckcard" id="ckcard">
     <div class="ckhead">📅 每日打卡 <span class="cksub">读完文章点打卡, 记录坚持</span></div>
     <div class="ckrow">
@@ -104,6 +113,7 @@ mark.vw{background:var(--mark);border-bottom:1px dashed #c9a227;border-radius:3p
 <div id="bar">
   <div class="bbtn" id="btnToday">📖 今日词汇</div>
   <div class="bbtn" id="btnLib">📚 词汇库</div>
+  <div class="bbtn" id="btnCol">📝 文章积累</div>
 </div>
 <script>
 "use strict";
@@ -111,7 +121,7 @@ const $=s=>document.querySelector(s);
 const THEME_COLOR={"乡村振兴":"#2e7d32","科技自立自强":"#1565c0","文化传承":"#8e24aa","生态保护":"#00695c","基层治理":"#ef6c00"};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const escRe=s=>s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
-let VOCAB=[],CUR_MODE="today",ADATA=null,HIST={},USAGE=null;
+let VOCAB=[],CUR_MODE="today",ADATA=null,HIST={},USAGE=null,COLLECT=[],TODAY_ART=null,IS_TODAY=true;
 const CK_KEY="gy_checkins";
 // 打卡按真实北京时间算, 不能锚定文章日期(文章偶尔会停更, 会导致每天都记到同一天)
 const bjToday=()=>new Date(Date.now()+8*3600000).toISOString().slice(0,10);
@@ -151,19 +161,7 @@ function annotate(text){
   });
   return out;
 }
-function render(a){
-  ADATA=a;
-  renderCk();
-  document.title=a.theme+" · "+a.title.slice(0,20)+" | 公考言语每日精读";
-  $("#badges").innerHTML='<span class="badge">'+esc(a.date)+'</span>'+
-    '<span class="badge">'+esc(a.theme)+'</span>'+
-    '<span class="badge">'+esc(a.source)+'</span>';
-  if(a.status==="fail"){$("#fail").classList.remove("hide");}
-  const meta=(a.publish_time?esc(a.publish_time)+" · ":"")+'<a href="'+esc(a.original_url)+'" target="_blank" rel="noopener">查看原文 →</a>';
-  $("#article").innerHTML='<h2>'+esc(a.title)+'</h2><div class="meta">'+meta+'</div>'+
-    '<div class="body">'+a.paragraphs.map(p=>"<p>"+annotate(p)+"</p>").join("")+'</div>';
-  $("#tip").style.display="block";
-  renderToday();
+function bindMarks(){
   document.querySelectorAll(".vw").forEach(el=>{
     el.addEventListener("click",()=>{
       openPanel("today");
@@ -171,6 +169,39 @@ function render(a){
       if(item){item.scrollIntoView({block:"center",behavior:"smooth"});item.classList.remove("flash");void item.offsetWidth;item.classList.add("flash");}
     });
   });
+}
+function render(a){
+  ADATA=a;TODAY_ART=TODAY_ART||a;IS_TODAY=true;
+  renderCk();
+  document.title=a.theme+" · "+a.title.slice(0,20)+" | 公考言语每日精读";
+  $("#badges").innerHTML='<span class="badge">'+esc(a.date)+'</span>'+
+    '<span class="badge">'+esc(a.theme)+'</span>'+
+    '<span class="badge">'+esc(a.source)+'</span>';
+  $("#backbar").classList.add("hide");
+  if(a.status==="fail"){$("#fail").classList.remove("hide");}
+  const meta=(a.publish_time?esc(a.publish_time)+" · ":"")+'<a href="'+esc(a.original_url)+'" target="_blank" rel="noopener">查看原文 →</a>';
+  $("#article").innerHTML='<h2>'+esc(a.title)+'</h2><div class="meta">'+meta+'</div>'+
+    '<div class="body">'+a.paragraphs.map(p=>"<p>"+annotate(p)+"</p>").join("")+'</div>';
+  $("#tip").style.display="block";
+  renderToday();
+  bindMarks();
+}
+function renderCollect(item){
+  ADATA=item;IS_TODAY=false;
+  renderCk();
+  document.title=item.title.slice(0,20)+" · 文章积累 | 公考言语每日精读";
+  $("#badges").innerHTML='<span class="badge">📝 文章积累</span>'+
+    '<span class="badge">'+esc(item.date)+'</span>'+
+    '<span class="badge">'+esc(item.source)+'</span>'+
+    '<span class="badge">'+esc(item.theme||"精选文章")+'</span>';
+  $("#fail").classList.add("hide");
+  $("#backbar").classList.remove("hide");
+  const meta=esc(item.source)+" · "+esc(item.date)+' · <a href="'+esc(item.url)+'" target="_blank" rel="noopener">查看原文 →</a>';
+  $("#article").innerHTML='<h2>'+esc(item.title)+'</h2><div class="meta">'+meta+'</div>'+
+    '<div class="body">'+item.paragraphs.map(p=>"<p>"+annotate(p)+"</p>").join("")+'</div>';
+  $("#tip").style.display="block";
+  renderToday();
+  bindMarks();
 }
 function itemHTML(v){
   return '<div class="vitem" data-i="'+v.i+'"><span class="w">'+esc(v.w)+'</span>'+
@@ -229,14 +260,14 @@ function bindItems(){
   });
 }
 function renderToday(){
-  $("#ptitle").textContent="今日词汇";
+  $("#ptitle").textContent=IS_TODAY?"今日词汇":"文章词汇";
   $("#search").classList.add("hide");
   const bodyText=document.querySelector(".body").innerText;
   const found=VOCAB.filter(v=>bodyText.includes(v.w));
   $("#vcount").textContent="共 "+found.length+" 个";
   $("#list").innerHTML=found.map(itemHTML).join("")||
-    '<div style="text-align:center;color:#8a8377;padding:16px">今日文章未命中词库词汇</div>';
-  $("#btnToday").textContent="📖 今日词汇 "+found.length;
+    '<div style="text-align:center;color:#8a8377;padding:16px">本篇文章未命中词库词汇</div>';
+  $("#btnToday").textContent=(IS_TODAY?"📖 今日词汇 ":"📖 文章词汇 ")+found.length;
   bindItems();
 }
 function renderLib(){
@@ -249,9 +280,32 @@ function renderLib(){
     '<div style="text-align:center;color:#8a8377;padding:16px">无匹配词</div>';
   bindItems();
 }
+function renderColList(){
+  $("#ptitle").textContent="文章积累";
+  $("#search").classList.add("hide");
+  $("#vcount").textContent="共 "+COLLECT.length+" 篇";
+  if(!COLLECT.length){
+    $("#list").innerHTML='<div style="text-align:center;color:#8a8377;padding:16px">暂无积累文章</div>';
+    return;
+  }
+  $("#list").innerHTML=COLLECT.map((it,i)=>{
+    const text=(it.paragraphs||[]).join("");
+    const n=VOCAB.filter(v=>text.includes(v.w)).length;
+    return '<div class="colitem" data-i="'+i+'"><div class="ct">'+esc(it.title)+'</div>'+
+      '<div class="cm"><span>'+esc(it.source)+'</span><span>'+esc(it.date)+'</span>'+
+      '<span class="cn">标注词 '+n+'</span></div></div>';
+  }).join("");
+  document.querySelectorAll(".colitem").forEach(el=>{
+    el.addEventListener("click",()=>{
+      closePanel();
+      renderCollect(COLLECT[Number(el.dataset.i)]);
+      window.scrollTo({top:0,behavior:"smooth"});
+    });
+  });
+}
 function openPanel(mode){
   CUR_MODE=mode;
-  if(mode==="lib"){renderLib();}else{renderToday();}
+  if(mode==="lib"){renderLib();}else if(mode==="collect"){renderColList();}else{renderToday();}
   $("#panel").classList.add("open");
 }
 function closePanel(){$("#panel").classList.remove("open");}
@@ -261,16 +315,21 @@ function togglePanel(mode){
 }
 $("#btnToday").addEventListener("click",()=>togglePanel("today"));
 $("#btnLib").addEventListener("click",()=>togglePanel("lib"));
+$("#btnCol").addEventListener("click",()=>togglePanel("collect"));
 $("#pclose").addEventListener("click",closePanel);
+$("#backLink").addEventListener("click",()=>{render(TODAY_ART);window.scrollTo({top:0,behavior:"smooth"});});
 $("#search").addEventListener("input",()=>{if(CUR_MODE==="lib")renderLib();});
 Promise.all([
   fetch("vocab.json").then(r=>r.json()),
   fetch("article.json").then(r=>r.json()),
-  fetch("history.json").then(r=>r.json()).catch(()=>({items:[]}))
-]).then(([v,a,h])=>{
+  fetch("history.json").then(r=>r.json()).catch(()=>({items:[]})),
+  fetch("collection.json").then(r=>r.json()).catch(()=>({items:[]}))
+]).then(([v,a,h,c])=>{
   VOCAB=(v.words||[]).map((w,i)=>({...w,i}));
   HIST=h;
+  COLLECT=(c.items||[]).slice(0,100);
   $("#btnLib").textContent="📚 词汇库 "+VOCAB.length;
+  $("#btnCol").textContent="📝 文章积累 "+COLLECT.length;
   render(a);
   if(h.items&&h.items.length){
     $("#histbox").classList.remove("hide");
