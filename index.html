@@ -113,6 +113,8 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"
 const escRe=s=>s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
 let VOCAB=[],CUR_MODE="today",ADATA=null,HIST={},USAGE=null;
 const CK_KEY="gy_checkins";
+// 打卡按真实北京时间算, 不能锚定文章日期(文章偶尔会停更, 会导致每天都记到同一天)
+const bjToday=()=>new Date(Date.now()+8*3600000).toISOString().slice(0,10);
 const fmt2=n=>String(n).padStart(2,"0");
 function addDays(ds,k){const p=ds.split("-").map(Number);const t=new Date(Date.UTC(p[0],p[1]-1,p[2])+k*86400000);return t.getUTCFullYear()+"-"+fmt2(t.getUTCMonth()+1)+"-"+fmt2(t.getUTCDate());}
 function getCk(){try{return new Set(JSON.parse(localStorage.getItem(CK_KEY)||"[]"))}catch(e){return new Set()}}
@@ -120,7 +122,7 @@ function setCk(s){try{localStorage.setItem(CK_KEY,JSON.stringify([...s]))}catch(
 function ckStreak(set,end){let cur=end;if(!set.has(cur)){cur=addDays(cur,-1);if(!set.has(cur))return 0;}let n=0;while(set.has(cur)){n++;cur=addDays(cur,-1);}return n;}
 function renderCk(){
   const card=$("#ckcard");if(!card||!ADATA)return;
-  const today=ADATA.date,set=getCk(),done=set.has(today);
+  const today=bjToday(),set=getCk(),done=set.has(today);
   $("#ckstreak").textContent=ckStreak(set,today);
   $("#cktotal").textContent=set.size;
   const btn=$("#ckbtn");
