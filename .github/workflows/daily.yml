@@ -27,4 +27,4 @@ jobs:
         # GITHUB_TOKEN 推送不会触发其他 workflow 的 on.push, 需手动触发部署
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run deploy-pages.yml --repo ${{ github.repository }}
+        run: gh workflow run pages.yml --repo ${{ github.repository }}
